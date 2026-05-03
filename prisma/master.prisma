@@ -1,0 +1,257 @@
+// ============================================================
+// DriveOS — MASTER SCHEMA
+// Base de datos central de InnoverseMedia
+// Un Supabase project separado — solo accede el equipo interno
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/master-client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("MASTER_DATABASE_URL")       // Supabase pooled (Supavisor)
+  directUrl = env("MASTER_DIRECT_URL")          // Supabase direct (para migrations)
+}
+
+// ─────────────────────────────────────────────
+// PLANES DE PRECIO
+// ─────────────────────────────────────────────
+model Plan {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String                         // "Starter" | "Professional" | "Enterprise"
+  priceOnetime Decimal  @map("price_onetime") @db.Decimal(10, 2)
+  setupFee     Decimal  @map("setup_fee")     @db.Decimal(10, 2)
+  hostingMonthly Decimal @map("hosting_monthly") @db.Decimal(10, 2)
+  maxStudents  Int?     @map("max_students")
+  maxInstructors Int?   @map("max_instructors")
+  includesCustomDomain Boolean @default(false) @map("includes_custom_domain")
+  includesStripe       Boolean @default(false) @map("includes_stripe")
+  includesMultiLocation Boolean @default(false) @map("includes_multi_location")
+  includesSms          Boolean @default(false) @map("includes_sms")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  schools      School[]
+
+  @@map("plans")
+}
+
+// ─────────────────────────────────────────────
+// ESCUELAS (clientes de InnoverseMedia)
+// ─────────────────────────────────────────────
+model School {
+  id           String      @id @default(uuid()) @db.Uuid
+  name         String                           // "Tejeda Driving School"
+  slug         String      @unique              // "tejeda-driving-school"
+  ownerName    String      @map("owner_name")
+  ownerEmail   String      @map("owner_email")
+  ownerPhone   String?     @map("owner_phone")
+  status       SchoolStatus @default(PROVISIONING)
+  planId       String      @map("plan_id") @db.Uuid
+  plan         Plan        @relation(fields: [planId], references: [id])
+  trialEndsAt  DateTime?   @map("trial_ends_at")
+  notes        String?
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  database     SchoolDatabase?
+  domains      SchoolDomain[]
+  branding     SchoolBranding?
+  settings     SchoolSettings?
+  addons       SchoolAddon[]
+  provisioningLogs ProvisioningLog[]
+
+  @@map("schools")
+}
+
+enum SchoolStatus {
+  PROVISIONING  // Se está instalando
+  ACTIVE        // Operando normalmente
+  SUSPENDED     // Suspendida (pago vencido u otro motivo)
+  FAILED        // Error en provisioning
+  CANCELLED     // Contrato cancelado
+}
+
+// ─────────────────────────────────────────────
+// BASE DE DATOS DE CADA ESCUELA
+// Cada una tiene su propio Supabase project
+// ─────────────────────────────────────────────
+model SchoolDatabase {
+  id                String       @id @default(uuid()) @db.Uuid
+  schoolId          String       @unique @map("school_id") @db.Uuid
+  school            School       @relation(fields: [schoolId], references: [id])
+  supabaseProjectRef String      @unique @map("supabase_project_ref") // ref del proyecto en Supabase
+  supabaseProjectId  String?     @map("supabase_project_id")
+  region            String       @default("us-east-1")
+  databaseUrlEnc    String       @map("database_url_enc")       // AES-256 encrypted
+  directUrlEnc      String       @map("direct_url_enc")         // AES-256 encrypted
+  status            DatabaseStatus @default(CREATING)
+  lastMigration     String?      @map("last_migration")
+  migrationStatus   MigrationStatus @default(PENDING) @map("migration_status")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  @@map("school_databases")
+}
+
+enum DatabaseStatus {
+  CREATING      // Supabase project creándose
+  MIGRATING     // Corriendo prisma migrate deploy
+  READY         // Lista para usar
+  ERROR         // Error en algún paso
+}
+
+enum MigrationStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// ─────────────────────────────────────────────
+// DOMINIOS POR ESCUELA
+// ─────────────────────────────────────────────
+model SchoolDomain {
+  id          String     @id @default(uuid()) @db.Uuid
+  schoolId    String     @map("school_id") @db.Uuid
+  school      School     @relation(fields: [schoolId], references: [id])
+  domain      String     @unique              // "tejedadrivingschool.com" | "tejeda.driveos.app"
+  type        DomainType @default(SUBDOMAIN)
+  isPrimary   Boolean    @default(false) @map("is_primary")
+  sslStatus   SslStatus  @default(PENDING) @map("ssl_status")
+  dnsVerifiedAt DateTime? @map("dns_verified_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  @@index([domain])
+  @@map("school_domains")
+}
+
+enum DomainType {
+  SUBDOMAIN   // tejeda.driveos.app (automático, gratis)
+  CUSTOM      // tejedadrivingschool.com (del cliente)
+}
+
+enum SslStatus {
+  PENDING
+  ACTIVE
+  FAILED
+}
+
+// ─────────────────────────────────────────────
+// BRANDING DE CADA ESCUELA
+// ─────────────────────────────────────────────
+model SchoolBranding {
+  schoolId       String   @id @map("school_id") @db.Uuid
+  school         School   @relation(fields: [schoolId], references: [id])
+  logoUrl        String?  @map("logo_url")
+  faviconUrl     String?  @map("favicon_url")
+  primaryColor   String   @default("#1a3fbf") @map("primary_color")
+  secondaryColor String   @default("#ffffff") @map("secondary_color")
+  heroTitle      String?  @map("hero_title")
+  heroSubtitle   String?  @map("hero_subtitle")
+  heroImageUrl   String?  @map("hero_image_url")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("school_branding")
+}
+
+// ─────────────────────────────────────────────
+// CONFIGURACIÓN OPERATIVA DE CADA ESCUELA
+// ─────────────────────────────────────────────
+model SchoolSettings {
+  schoolId      String   @id @map("school_id") @db.Uuid
+  school        School   @relation(fields: [schoolId], references: [id])
+  address       String?
+  city          String?
+  state         String?
+  zip           String?
+  phone         String?
+  email         String?
+  timezone      String   @default("America/New_York")
+  businessHours Json?    @map("business_hours")   // { mon: "9-17", tue: "9-17", ... }
+  stripeAccountId String? @map("stripe_account_id")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("school_settings")
+}
+
+// ─────────────────────────────────────────────
+// ADD-ONS ACTIVOS POR ESCUELA
+// ─────────────────────────────────────────────
+model SchoolAddon {
+  id              String    @id @default(uuid()) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  school          School    @relation(fields: [schoolId], references: [id])
+  type            AddonType
+  priceMonthly    Decimal?  @map("price_monthly") @db.Decimal(10, 2)
+  priceYearly     Decimal?  @map("price_yearly") @db.Decimal(10, 2)
+  startDate       DateTime  @map("start_date")
+  nextBillingDate DateTime? @map("next_billing_date")
+  isActive        Boolean   @default(true) @map("is_active")
+  notes           String?
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@map("school_addons")
+}
+
+enum AddonType {
+  HOSTING           // $100/mes — servidor y SSL
+  HOSTING_MAINTENANCE // $150/mes — hosting + actualizaciones
+  UPDATES_YEARLY    // $500/año — nuevas features
+  SUPPORT_HOURS     // horas de soporte $75/hr
+  STRIPE_SETUP      // $299 único — cobros online
+  DATA_MIGRATION    // $199 único — importar datos
+  CUSTOM_FEATURE    // feature a medida
+}
+
+// ─────────────────────────────────────────────
+// SUPER ADMINS (equipo InnoverseMedia)
+// ─────────────────────────────────────────────
+model SuperAdmin {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  isActive     Boolean  @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("super_admins")
+}
+
+// ─────────────────────────────────────────────
+// LOGS DE PROVISIONING
+// Historial paso a paso al crear cada escuela
+// ─────────────────────────────────────────────
+model ProvisioningLog {
+  id        String              @id @default(uuid()) @db.Uuid
+  schoolId  String              @map("school_id") @db.Uuid
+  school    School              @relation(fields: [schoolId], references: [id])
+  step      ProvisioningStep
+  status    ProvisioningStatus
+  message   String?
+  metadata  Json?               // datos extra: projectRef, error stack, etc.
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  @@index([schoolId])
+  @@map("provisioning_logs")
+}
+
+enum ProvisioningStep {
+  CREATE_SUPABASE_PROJECT
+  WAIT_PROJECT_READY
+  RUN_MIGRATIONS
+  CREATE_ADMIN_USER
+  CONFIGURE_BRANDING
+  CREATE_DOMAIN
+  ACTIVATE_SCHOOL
+}
+
+enum ProvisioningStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}

@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN @map("admin")
+  STAFF @map("staff")
+}
+
+enum BookingStatus {
+  PENDING   @map("pending")
+  CONFIRMED @map("confirmed")
+  COMPLETED @map("completed")
+  CANCELLED @map("cancelled")
+  NO_SHOW   @map("no_show")
+}
+
+enum PaymentMethod {
+  CASH   @map("cash")
+  CARD   @map("card")
+  STRIPE @map("stripe")
+  ZELLE  @map("zelle")
+}
+
+enum PaymentStatus {
+  PENDING  @map("pending")
+  PAID     @map("paid")
+  FAILED   @map("failed")
+  REFUNDED @map("refunded")
+  VOIDED   @map("voided")
+}
+
+enum StudentPackageStatus {
+  ACTIVE    @map("active")
+  COMPLETED @map("completed")
+  EXPIRED   @map("expired")
+  CANCELLED @map("cancelled")
+}
+
+model StaffProfile {
+  id        String   @id @db.Uuid
+  email     String
+  role      Role?    @default(STAFF)
+  isActive  Boolean? @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("admins")
+}
+
+model Student {
+  id           String    @id @db.Uuid
+  firstName    String    @map("first_name")
+  lastName     String    @map("last_name")
+  email        String?
+  phone        String?
+  permitNumber      String?   @map("permit_number")
+  permitDocumentUrl String?   @map("permit_document_url")
+  address      String?
+  city         String?
+  state        String?
+  zip          String?
+  notes        String?
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  instructorId String?   @map("instructor_id") @db.Uuid
+
+  bookings        Booking[]
+  studentPackages StudentPackage[]
+  payments        Payment[]
+  instructor Instructor? @relation(fields: [instructorId], references: [id], onDelete: SetNull)
+
+  @@map("students")
+}
+
+
+model Instructor {
+  id        String    @id @db.Uuid
+  firstName String    @map("first_name")
+  lastName  String    @map("last_name")
+  phone     String?
+  email     String?
+  isActive  Boolean?  @default(true) @map("is_active")
+  vehicleName String? @map("vehicle_name")
+  vehiclePlate String? @map("vehicle_plate")
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bookings Booking[]
+  students Student[]
+  daysOff  InstructorDayOff[]
+
+  @@map("instructors")
+}
+
+model InstructorDayOff {
+  id           String   @id @db.Uuid
+  instructorId String   @map("instructor_id") @db.Uuid
+  dayOffDate   DateTime @map("day_off_date") @db.Date
+  reason       String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  instructor Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@unique([instructorId, dayOffDate])
+  @@index([instructorId])
+  @@map("instructor_days_off")
+}
+
+model Service {
+  id              String    @id @db.Uuid
+  name            String
+  type            String
+  description     String?
+  durationMinutes Int?      @map("duration_minutes")
+  isOnline        Boolean?  @map("is_online")
+  price           Decimal?  @db.Decimal(10, 2)
+  createdAt       DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bookings Booking[]
+
+  @@map("services")
+}
+
+model Package {
+  id                          String    @id @db.Uuid
+  name                        String
+  lessonsCount                Int       @map("lessons_count")
+  lessonDurationMinutes       Int       @map("lesson_duration_minutes")
+  includesFiveHourMovie       Boolean?  @map("includes_five_hour_movie")
+  includesRoadTestAppointment Boolean?  @map("includes_road_test_appointment")
+  includesCarForRoadTest      Boolean?  @map("includes_car_for_road_test")
+  price                       Decimal   @db.Decimal(10, 2)
+  isActive                    Boolean?  @default(true) @map("is_active")
+  displayOrder                Int?      @map("display_order")
+  createdAt                   DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bookings        Booking[]
+  studentPackages StudentPackage[]
+
+  @@map("packages")
+}
+
+model Extra {
+  id          String    @id @db.Uuid
+  name        String
+  description String?
+  price       Decimal   @db.Decimal(10, 2)
+  isActive    Boolean?  @default(true) @map("is_active")
+  createdAt   DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bookingExtras BookingExtra[]
+
+  @@map("extras")
+}
+
+model Booking {
+  id               String         @id @db.Uuid
+  studentId        String?        @map("student_id") @db.Uuid
+  instructorId     String?        @map("instructor_id") @db.Uuid
+  serviceId        String?        @map("service_id") @db.Uuid
+  packageId        String?        @map("package_id") @db.Uuid
+  studentPackageId String?        @map("student_package_id") @db.Uuid
+  bookingDate      DateTime       @map("booking_date") @db.Date
+  startTime        DateTime       @map("start_time") @db.Time(6)
+  endTime          DateTime       @map("end_time") @db.Time(6)
+  status           BookingStatus?
+  notes            String?
+  createdAt        DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  student        Student?        @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  instructor     Instructor?     @relation(fields: [instructorId], references: [id], onDelete: SetNull)
+  service        Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  package        Package?        @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  studentPackage StudentPackage? @relation(fields: [studentPackageId], references: [id], onDelete: SetNull)
+
+  payments      Payment[]
+  bookingExtras BookingExtra[]
+
+  @@map("bookings")
+  @@index([bookingDate, startTime], map: "bookings_date_time_idx")
+}
+
+model BookingExtra {
+  id        String    @id @db.Uuid
+  bookingId String    @map("booking_id") @db.Uuid
+  extraId   String    @map("extra_id") @db.Uuid
+  qty       Int       @default(1)
+  unitPrice Decimal   @map("unit_price") @db.Decimal(10, 2)
+  total     Decimal   @db.Decimal(10, 2)
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  extra   Extra   @relation(fields: [extraId], references: [id], onDelete: Restrict)
+
+  @@map("booking_extras")
+  @@unique([bookingId, extraId], map: "booking_extras_booking_extra_key")
+  @@index([bookingId], map: "booking_extras_booking_id_idx")
+}
+
+model Payment {
+  id               String          @id @db.Uuid
+  bookingId        String?         @map("booking_id") @db.Uuid
+  studentId        String?         @map("student_id") @db.Uuid
+  studentPackageId String?         @map("student_package_id") @db.Uuid
+  amount           Decimal         @db.Decimal(10, 2)
+  paymentMethod    PaymentMethod?  @map("payment_method")
+  paymentStatus    PaymentStatus?  @map("payment_status")
+  paymentChannel   String?         @map("payment_channel")
+  referenceNumber      String?         @map("reference_number")
+  notes                String?         @map("notes")
+  stripePaymentId      String?         @map("stripe_payment_id")
+  dmvReceiptNumber     String?         @map("dmv_receipt_number")
+  dmvReceiptVoidReason String?         @map("dmv_receipt_void_reason")
+  paidAt               DateTime?       @map("paid_at") @db.Timestamptz(6)
+  createdAt        DateTime?       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking        Booking?        @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  student        Student?        @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  studentPackage StudentPackage? @relation(fields: [studentPackageId], references: [id], onDelete: SetNull)
+
+  @@map("payments")
+  @@index([bookingId], map: "payments_booking_id_idx")
+  @@index([studentPackageId], map: "payments_student_package_id_idx")
+}
+
+model Contact {
+  id        String    @id @db.Uuid
+  name      String?
+  phone     String?
+  email     String?
+  message   String?
+  source    String?
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("contacts")
+}
+
+model StudentPackage {
+  id                    String                @id @db.Uuid
+  studentId             String                @map("student_id") @db.Uuid
+  packageId             String?               @map("package_id") @db.Uuid
+  packageName           String                @map("package_name")
+  lessonsCountSnapshot  Int                   @map("lessons_count_snapshot")
+  lessonDurationMinutes Int                   @map("lesson_duration_snapshot")
+  priceSnapshot         Decimal               @map("price_snapshot") @db.Decimal(10, 2)
+  validityDaysSnapshot  Int?                  @map("validity_days_snapshot")
+  includesFiveHourMovie Boolean?              @map("includes_five_hour_movie_snapshot")
+  includesRoadTestAppt  Boolean?              @map("includes_road_test_appointment_snapshot")
+  includesCarForRoad    Boolean?              @map("includes_car_for_road_test_snapshot")
+  purchasedAt           DateTime              @default(now()) @map("purchased_at") @db.Timestamptz(6)
+  expiresAt             DateTime?             @map("expires_at") @db.Timestamptz(6)
+  lessonsUsed           Int                   @default(0) @map("lessons_used")
+  lessonsRemaining      Int                   @map("lessons_remaining")
+  totalAmount           Decimal               @map("total_amount") @db.Decimal(10, 2)
+  totalPaid             Decimal               @default(0) @map("total_paid") @db.Decimal(10, 2)
+  balanceDue            Decimal               @map("balance_due") @db.Decimal(10, 2)
+  status                StudentPackageStatus  @map("status")
+  createdById           String?               @map("created_by") @db.Uuid
+  createdAt             DateTime?             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime?             @map("updated_at") @db.Timestamptz(6)
+
+  student Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  package Package?     @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  bookings Booking[]
+  payments Payment[]
+
+  @@map("student_packages")
+  @@index([studentId], map: "student_packages_student_id_idx")
+}
+
+model AuditLog {
+  id            String   @id @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid
+  module        String
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id")
+  action        String
+  oldValuesJson Json?    @map("old_values_json")
+  newValuesJson Json?    @map("new_values_json")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("audit_logs")
+  @@index([module, entityType, entityId], map: "audit_logs_entity_idx")
+}
+
+model EmailAccount {
+  id                String         @id @default(uuid()) @db.Uuid
+  label             String
+  email             String         @unique
+  passwordEncrypted String         @map("password_encrypted")
+  imapHost          String         @default("imap.hostinger.com") @map("imap_host")
+  imapPort          Int            @default(993) @map("imap_port")
+  smtpHost          String         @default("smtp.hostinger.com") @map("smtp_host")
+  smtpPort          Int            @default(465) @map("smtp_port")
+  lastSyncAt        DateTime?      @map("last_sync_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  messages          EmailMessage[]
+
+  @@map("email_accounts")
+}
+
+model EmailMessage {
+  id             String       @id @default(uuid()) @db.Uuid
+  accountId      String       @map("account_id") @db.Uuid
+  uid            BigInt
+  folder         String       @default("INBOX")
+  messageId      String?      @map("message_id")
+  fromAddress    String?      @map("from_address")
+  fromName       String?      @map("from_name")
+  toAddresses    String?      @map("to_addresses")
+  ccAddresses    String?      @map("cc_addresses")
+  subject        String?
+  bodyText       String?      @map("body_text")
+  bodyHtml       String?      @map("body_html")
+  dateReceived   DateTime?    @map("date_received") @db.Timestamptz(6)
+  isRead         Boolean      @default(false) @map("is_read")
+  hasAttachments Boolean      @default(false) @map("has_attachments")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  account        EmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, folder, uid])
+  @@index([accountId, folder, dateReceived(sort: Desc)])
+  @@map("email_messages")
+}
